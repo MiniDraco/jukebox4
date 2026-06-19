@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>JUKEBOX4</title>
+<style>
+  :root{ --gold:#d9a441; --gold-soft:#e8c47a; --ink:#050507;
+    --panel:rgba(14,15,20,.74); --line:rgba(217,164,65,.18); --txt:#e8e3d6; --dim:#8c8576; }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--ink);overflow:hidden;
+    font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;color:var(--txt);user-select:none}
+  #stage{position:fixed;inset:0}
+  canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+  #gate{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;
+    gap:10px;z-index:40;cursor:pointer;background:radial-gradient(ellipse at center,rgba(0,0,0,.1),rgba(0,0,0,.5));
+    transition:opacity .8s}
+  #gate.hidden{opacity:0;pointer-events:none}
+  #gate .ring{font-size:13px;letter-spacing:.42em;text-transform:uppercase;color:var(--gold-soft);animation:breathe 3.4s ease-in-out infinite}
+  #gate .sub{font-size:12px;letter-spacing:.28em;color:var(--dim);text-transform:uppercase}
+  @keyframes breathe{0%,100%{opacity:.35}50%{opacity:.95}}
+
+  #lobby{position:absolute;top:0;left:0;height:100%;width:300px;z-index:20;display:flex;flex-direction:column;
+    background:linear-gradient(90deg,var(--ink),rgba(5,5,7,0));padding:18px 14px 14px;
+    transition:transform .5s cubic-bezier(.2,.8,.2,1);backdrop-filter:blur(2px)}
+  #lobby.collapsed{transform:translateX(-260px)}
+  #lobby .brand{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+  #lobby .brand h1{font-size:18px;letter-spacing:.5em;font-weight:600;margin:0;color:var(--gold-soft);text-transform:uppercase;padding-left:6px}
+  #lobby .brand .count{font-size:11px;color:var(--dim);letter-spacing:.2em}
+  #lobby .brand .brandR{display:flex;align-items:center;gap:9px}
+  #clearQueue{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);cursor:pointer;
+    padding:3px 8px;border:1px solid var(--line);border-radius:7px;transition:.18s}
+  #clearQueue:hover{color:#e88;border-color:rgba(200,120,120,.5);background:rgba(200,80,80,.08)}
+  #toggleLobby{position:absolute;top:16px;right:-2px;width:26px;height:46px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--gold);opacity:.55;font-size:14px}
+  #toggleLobby:hover{opacity:1}
+  #rows{flex:1;overflow-y:auto;overflow-x:hidden;margin:8px 0;padding-right:4px}
+  #rows::-webkit-scrollbar{width:6px}
+  #rows::-webkit-scrollbar-thumb{background:rgba(217,164,65,.25);border-radius:3px}
+  .row{display:flex;align-items:center;gap:11px;padding:8px;border-radius:10px;cursor:pointer;position:relative;transition:background .25s;margin-bottom:2px}
+  .row:hover{background:rgba(217,164,65,.06)} .row.active{background:rgba(217,164,65,.10)}
+  .row .thumb{width:38px;height:38px;border-radius:50%;flex:none;background:#111;box-shadow:0 0 0 1px rgba(217,164,65,.25),0 0 12px rgba(0,0,0,.6);overflow:hidden}
+  .row .thumb img{width:100%;height:100%;display:block}
+  .row.active .thumb img{animation:spin 6s linear infinite} @keyframes spin{to{transform:rotate(360deg)}}
+  .row .meta{flex:1;min-width:0}
+  .row .title{font-size:15px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .tag{font-size:11px;color:var(--dim);letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--gold);opacity:.85}
+  .row .dot.sim{background:#5a6b7a;opacity:.7} .row .dot.missing{background:#7a3a3a}
+  .row.active .glowbar{position:absolute;left:0;top:6px;bottom:6px;width:2px;border-radius:2px;background:var(--gold);box-shadow:0 0 10px var(--gold)}
+  .row .x{opacity:0;color:var(--dim);font-size:14px;padding:2px 4px;transition:opacity .2s}
+  .row:hover .x{opacity:.7} .row .x:hover{color:#c98}
+  .row .heart{opacity:0;color:var(--dim);font-size:14px;padding:2px 3px;transition:opacity .2s,color .2s;flex:none}
+  .row:hover .heart{opacity:.55} .row .heart:hover{color:#ff6b9d;opacity:1}
+  .row .heart.on{opacity:1;color:#ff5c93;text-shadow:0 0 8px rgba(255,92,147,.6)}
+  #favBtn.on{color:#ff5c93!important;opacity:1;text-shadow:0 0 10px rgba(255,92,147,.6)}
+
+  #add{border-top:1px solid var(--line);padding-top:10px}
+  #add textarea{width:100%;height:50px;resize:none;background:rgba(0,0,0,.35);color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-family:inherit;font-size:13px;outline:none}
+  #add textarea::placeholder{color:#5d574c}
+  .btns{display:flex;gap:7px;margin-top:8px;flex-wrap:wrap}
+  .btn{flex:1;min-width:60px;text-align:center;font-size:11px;letter-spacing:.16em;text-transform:uppercase;padding:8px 6px;border:1px solid var(--line);border-radius:8px;color:var(--gold-soft);cursor:pointer;background:rgba(217,164,65,.04);transition:.2s}
+  .btn:hover{background:rgba(217,164,65,.13);color:#fff} .btn.ghost{color:var(--dim)}
+  .disco{display:flex;gap:7px;margin-top:7px}
+  #discoverBtn{flex:2;border-color:rgba(217,164,65,.45);background:rgba(217,164,65,.10);color:var(--gold-soft)}
+  #radioBtn.on{background:rgba(255,92,147,.16);border-color:rgba(255,92,147,.5);color:#ff9ec4}
+  .badge{display:inline-block;min-width:16px;padding:0 5px;margin-left:4px;border-radius:9px;background:rgba(255,92,147,.18);color:#ff9ec4;font-size:10px;line-height:15px;vertical-align:middle}
+  #add .hint{font-size:11px;color:#5d574c;margin-top:8px;line-height:1.4}
+  /* ---- Discord DJ booth ---- */
+  #djBox{margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:10px;background:rgba(0,0,0,.22)}
+  #djBox.active{border-color:rgba(120,160,255,.5);background:rgba(80,110,220,.10)}
+  .djHead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .djTitle{font-size:13px;letter-spacing:.5px;color:var(--gold-soft)}
+  .djtog{flex:0 0 auto;padding:4px 12px}
+  .djtog.on{background:rgba(120,160,255,.18);border-color:rgba(120,160,255,.55);color:#bcd0ff}
+  .djHint{font-size:11px;color:#6a6456;margin:6px 0 8px;line-height:1.4}
+  .djHint b{color:#bcd0ff;letter-spacing:1px}
+  #djCapture{flex:1}
+  #djCapture.on{background:rgba(120,160,255,.18);border-color:rgba(120,160,255,.55);color:#bcd0ff}
+  #djPaste{width:100%;height:46px;resize:none;margin-top:8px;background:rgba(0,0,0,.35);color:var(--txt);border:1px solid var(--line);border-radius:9px;padding:7px 9px;font-family:inherit;font-size:12px;outline:none}
+  #djPaste::placeholder{color:#5d574c}
+  .djMem{margin-top:9px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .djMemCount{font-size:11px;color:var(--dim);flex:1;min-width:120px}
+  #djMemReset{font-size:11px;padding:4px 9px}
+  #djBoard{margin-top:8px;display:flex;flex-direction:column;gap:7px;max-height:230px;overflow:auto}
+  .djEmpty{font-size:11px;color:#5d574c;line-height:1.4;padding:4px 2px}
+  .djUser{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:rgba(0,0,0,.25)}
+  .djUserHead{display:flex;align-items:center;gap:7px;margin-bottom:3px}
+  .djChip{width:9px;height:9px;border-radius:50%;flex:0 0 auto;box-shadow:0 0 6px currentColor}
+  .djName{font-size:12px;color:#e8e0d0;font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .djNum{font-size:10px;color:#8a857a;background:rgba(255,255,255,.06);border-radius:8px;padding:0 6px}
+  .djItem{font-size:11px;color:#9b958a;padding:2px 0 2px 16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .djItem.playing{color:#bcd0ff;font-weight:600}
+  .djFillerCard{border-color:rgba(217,164,65,.35);border-style:dashed;background:rgba(217,164,65,.05)}
+  .djFillerCard .djName{color:var(--gold-soft)}
+  /* A1 — beat pulse: --beat (0..1) is set live each frame from the kick */
+  :root{--beat:0}
+  #transport{box-shadow:0 0 calc(18px + var(--beat)*34px) rgba(217,164,65,calc(.05 + var(--beat)*.28))}
+  #count{transform:scale(calc(1 + var(--beat)*.18));display:inline-block}
+  /* A9 — keyboard cheat-sheet overlay */
+  #cheat{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(4,5,9,.62);backdrop-filter:blur(6px)}
+  #cheat.show{display:flex}
+  .cheatCard{background:var(--panel,rgba(20,18,26,.96));border:1px solid var(--line);border-radius:16px;padding:22px 26px;min-width:300px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+  .cheatCard h2{margin:0 0 14px;font-size:16px;letter-spacing:.5px;color:var(--gold-soft)}
+  .krow{display:flex;align-items:center;gap:8px;margin:7px 0;font-size:13px;color:#cfc8ba}
+  .krow span{margin-left:6px;color:#9b958a}
+  kbd{display:inline-block;min-width:20px;text-align:center;padding:2px 7px;border-radius:6px;background:rgba(255,255,255,.07);border:1px solid var(--line);border-bottom-width:2px;font-family:inherit;font-size:12px;color:#e8e0d0}
+  .cheatFoot{margin-top:14px;font-size:11px;color:#5d574c}
+  /* R2 — Trippy FX toggles glow blue-violet when armed */
+  #fxPills .pill.on{background:rgba(150,110,255,.18);border-color:rgba(150,110,255,.55);color:#cbb6ff}
+  /* R2 — Vibe preset chips */
+  #vibePills .pill{background:rgba(217,164,65,.06)}
+  /* R2 — always-on bottom spectrum ribbon (A10) */
+  #ribbon{position:fixed;left:0;right:0;bottom:0;width:100%;height:46px;z-index:20;pointer-events:none;opacity:.55;mix-blend-mode:screen}
+  body.uihidden #ribbon{opacity:0}
+
+  #transport{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:25;display:flex;align-items:center;gap:14px;padding:12px 20px;border-radius:40px;background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(10px);opacity:0;transition:opacity .45s;pointer-events:none}
+  #transport.show{opacity:1;pointer-events:auto}
+  #transport .ic{width:22px;height:22px;cursor:pointer;color:var(--gold-soft);opacity:.8;display:flex;align-items:center;justify-content:center;transition:.2s}
+  #transport .ic:hover{opacity:1;color:#fff;transform:scale(1.08)} #transport .ic.big{width:30px;height:30px} #transport .ic.on{color:var(--gold);opacity:1}
+  #scrubWrap{display:flex;align-items:center;gap:9px;min-width:220px}
+  #time,#dur{font-size:12px;color:var(--dim);letter-spacing:.08em;font-variant-numeric:tabular-nums;width:38px} #dur{text-align:right}
+  .bar{flex:1;height:3px;border-radius:3px;background:rgba(217,164,65,.16);position:relative;cursor:pointer}
+  .bar .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--gold)}
+  .bar .knob{position:absolute;top:50%;transform:translate(-50%,-50%);width:10px;height:10px;border-radius:50%;background:var(--gold-soft);box-shadow:0 0 8px var(--gold);opacity:0;transition:opacity .2s}
+  .bar:hover .knob{opacity:1} #vol{width:70px}
+
+  #nowp{position:absolute;left:50%;bottom:86px;transform:translateX(-50%);z-index:15;text-align:center;opacity:0;transition:opacity 1s;pointer-events:none;max-width:70vw}
+  #nowp.show{opacity:.92}
+  #nowp .t{font-size:22px;letter-spacing:.08em;color:#f3ecda;text-shadow:0 2px 30px rgba(217,164,65,.4)}
+  #nowp .a{font-size:14px;font-style:italic;letter-spacing:.14em;color:var(--gold-soft);opacity:.85;margin-top:3px}
+  #nowp .m{font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:var(--gold);opacity:.7;margin-top:4px}
+
+  /* controls panel */
+  #panel{position:absolute;top:0;right:0;height:100%;width:230px;z-index:22;padding:18px 16px;overflow-y:auto;
+    background:linear-gradient(270deg,var(--ink),rgba(5,5,7,0));transition:transform .5s cubic-bezier(.2,.8,.2,1);backdrop-filter:blur(2px)}
+  #panel.collapsed{transform:translateX(210px)}
+  #panel::-webkit-scrollbar{width:6px} #panel::-webkit-scrollbar-thumb{background:rgba(217,164,65,.25);border-radius:3px}
+  #togglePanel{position:absolute;top:16px;left:-2px;width:26px;height:46px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--gold);opacity:.55;font-size:16px}
+  #togglePanel:hover{opacity:1}
+  /* collapsible category accordions (panel + lobby) — keeps the heavy menus tidy */
+  .cat{margin-bottom:9px;border:1px solid var(--line);border-radius:11px;background:rgba(0,0,0,.16)}
+  .cat+.cat{margin-top:0}
+  .cathead{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;
+    padding:9px 11px;user-select:none;border-radius:11px;transition:background .18s}
+  .cathead:hover{background:rgba(217,164,65,.06)}
+  .cathead .ctitle{font-size:11px;letter-spacing:.26em;text-transform:uppercase;color:var(--gold-soft);font-weight:600}
+  .cathead .caret{font-size:9px;color:var(--dim);transition:transform .25s;transform:rotate(90deg);flex:0 0 auto}
+  .cat.folded .cathead{border-bottom:0}
+  .cat.folded .caret{transform:rotate(0deg)}
+  .catbody{padding:2px 11px 10px;max-height:3200px;overflow:hidden;
+    transition:max-height .34s ease,opacity .22s ease,padding .22s ease}
+  .cat.folded .catbody{max-height:0;opacity:0;padding-top:0;padding-bottom:0}
+  .catbody .grp:last-child{margin-bottom:4px}
+  .catbody #djBox{margin-top:2px}
+  .grp{margin-bottom:16px}
+  .grp h3{font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:var(--dim);margin:0 0 8px;font-weight:600}
+  .pills{display:flex;flex-wrap:wrap;gap:6px}
+  .pill{font-size:12px;letter-spacing:.05em;padding:6px 11px;border:1px solid var(--line);border-radius:20px;color:var(--gold-soft);cursor:pointer;background:rgba(217,164,65,.03);transition:.18s;white-space:nowrap}
+  .pill:hover{background:rgba(217,164,65,.12);color:#fff}
+  .pill.on{background:var(--gold);color:#1a1206;border-color:var(--gold);box-shadow:0 0 14px rgba(217,164,65,.5)}
+  .pill.mode{min-width:30px;text-align:center;padding:6px 8px}
+  #panel input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:3px;border-radius:3px;background:rgba(217,164,65,.2);outline:none;margin:11px 0 4px}
+  #panel input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--gold);box-shadow:0 0 10px var(--gold);cursor:pointer}
+  #panel input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-radius:50%;background:var(--gold);box-shadow:0 0 10px var(--gold);cursor:pointer}
+  .sensval{font-size:12px;color:var(--gold-soft);letter-spacing:.1em;text-align:right}
+  .cust{margin:0 0 10px}
+  .cust .custHead{display:flex;justify-content:space-between;align-items:baseline;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+  .cust .custVal{color:var(--gold-soft);font-size:11px;letter-spacing:.06em}
+  .cust input[type=range]{margin:5px 0 0!important}
+  .vsearch{width:100%;box-sizing:border-box;padding:6px 10px;border:1px solid var(--line);border-radius:14px;background:rgba(217,164,65,.04);color:var(--gold-soft);font-size:12px;letter-spacing:.05em;outline:none;margin-bottom:8px}
+  .vsearch::placeholder{color:var(--dim)}
+  .vsearch:focus{border-color:var(--gold);background:rgba(217,164,65,.08)}
+  .scrollbox{max-height:188px;overflow-y:auto;padding:2px 4px 2px 0;align-content:flex-start}
+  .scrollbox::-webkit-scrollbar{width:5px} .scrollbox::-webkit-scrollbar-thumb{background:rgba(217,164,65,.25);border-radius:3px}
+  .scrollbox .pill{font-size:11px;padding:5px 9px}
+  .pill .sw{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle;box-shadow:0 0 5px currentColor}
+  .pill.on .sw{box-shadow:none}
+  .wheels{display:flex;gap:8px;margin-bottom:6px}
+  .pipein{display:flex;gap:6px;margin-top:8px}
+  .pipein .vsearch{flex:1;margin:0}
+  .vsel{flex:1;min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:rgba(0,0,0,.3);color:var(--txt);font-size:11px;outline:none}
+  .listenStat{margin-top:6px;font-size:11px;color:var(--dim);min-height:14px;transition:color .2s}
+  .listenStat.live{color:#7be0a0}
+  .listenStat.dead{color:#e6a85c}
+  .pipein .pill{flex:0 0 auto}
+  .cw{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer}
+  .cw span{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+  .cw input[type=color]{-webkit-appearance:none;appearance:none;width:100%;height:30px;border:1px solid var(--line);
+    border-radius:8px;background:transparent;cursor:pointer;padding:2px}
+  .cw input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+  .cw input[type=color]::-webkit-color-swatch{border:none;border-radius:6px}
+  .cw input[type=color]::-moz-color-swatch{border:none;border-radius:6px}
+  .qhint{font-size:10px;color:#5d574c;margin-top:7px;line-height:1.4;letter-spacing:.04em}
+  #meter{height:4px;border-radius:3px;background:rgba(217,164,65,.12);overflow:hidden;margin-top:8px}
+  #meter .lvl{height:100%;width:0;background:linear-gradient(90deg,var(--gold),#ffe7a8);transition:width .05s linear}
+
+  #drop{position:absolute;inset:0;z-index:50;display:none;align-items:center;justify-content:center;background:rgba(5,5,7,.78);border:2px dashed var(--gold);color:var(--gold-soft);font-size:18px;letter-spacing:.3em;text-transform:uppercase}
+  #drop.show{display:flex}
+
+  /* press H to hide all chrome for a clean fullscreen visual */
+  body.uihidden #lobby,body.uihidden #panel,body.uihidden #toggleLobby,
+  body.uihidden #togglePanel,body.uihidden #nowp{opacity:0!important;pointer-events:none!important}
+  body.uihidden #transport{opacity:0!important;pointer-events:none!important}
+
+  @media(max-width:760px){
+    #lobby{width:84vw;transform:translateX(-100%);background:rgba(5,5,7,.94)} #lobby.collapsed{transform:translateX(-100%)} #lobby.open{transform:translateX(0)}
+    #toggleLobby{right:-30px;background:var(--panel);border-radius:0 8px 8px 0;border:1px solid var(--line)}
+    #panel{width:80vw;transform:translateX(100%);background:rgba(5,5,7,.94)} #panel.collapsed{transform:translateX(100%)} #panel.open{transform:translateX(0)}
+    #togglePanel{left:-30px;background:var(--panel);border-radius:8px 0 0 8px;border:1px solid var(--line)}
+    #scrubWrap{min-width:130px} #vol{display:none} #nowp .t{font-size:18px}
+  }
+  input[type=file]{display:none}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="scene"></canvas>
+
+  <div id="lobby" class="collapsed">
+    <div id="toggleLobby">&#9776;</div>
+    <div class="brand"><h1>Jukebox4</h1>
+      <div class="brandR"><span class="count" id="count">0</span><div id="clearQueue" title="Clear the whole queue">Clear</div></div></div>
+    <div id="rows"></div>
+    <div id="add">
+      <div class="cat" data-cat="addtracks">
+        <div class="cathead"><span class="ctitle">Add tracks</span><span class="caret">&#9654;</span></div>
+        <div class="catbody">
+      <textarea id="links" placeholder="Paste Suno links or mp3 URLs — one per line. Bulk-paste = a playlist."></textarea>
+      <div class="btns">
+        <div class="btn" id="addBtn">Add to queue</div>
+        <div class="btn ghost" id="fileBtn" title="Add local MP3/audio files (or an image/video backdrop)">+ MP3 / files</div>
+      </div>
+      <div class="btns">
+        <div class="btn ghost" id="exportBtn">Export</div>
+        <div class="btn ghost" id="importBtn">Import</div>
+        <div class="btn ghost" id="shuffleQ">Shuffle</div>
+      </div>
+        </div>
+      </div>
+      <div class="cat" data-cat="discover">
+        <div class="cathead"><span class="ctitle">Discover</span><span class="caret">&#9654;</span></div>
+        <div class="catbody">
+      <div class="disco">
+        <div class="btn" id="discoverBtn">&#9733; New from Suno</div>
+        <div class="btn ghost" id="radioBtn" title="Keep streaming fresh songs">Radio</div>
+      </div>
+      <div class="btns">
+        <div class="btn ghost" id="vatBtn" title="Self-refreshing batch: when every fresh song has played, the queue clears and pours a brand-new batch. Leave it on for endless fresh tunes.">&#8635; Auto-fresh batch</div>
+      </div>
+      <div class="qhint" id="vatStatus" style="display:none"></div>
+      <div class="btns">
+        <div class="btn ghost" id="favLoadBtn">&#9829; Favourites <span class="badge" id="favCount">0</span></div>
+      </div>
+      <div class="btns">
+        <div class="btn ghost" id="listenBtn" title="React to audio playing elsewhere by sharing a SCREEN/TAB with audio. Window-share has no audio in Chrome — share the whole screen + 'Share system audio'. Your own tracks pause.">&#127911; Listen: share screen audio</div>
+      </div>
+      <div class="btns">
+        <select id="listenInput" class="vsel" title="Pick an audio input — a loopback like 'Stereo Mix' or 'CABLE Output' captures system sound reliably"><option value="">Default input / mic</option></select>
+        <div class="btn ghost" id="listenInputBtn" title="Listen via an audio input device (mic, line-in, or a loopback like Stereo Mix / VB-CABLE for system audio)">&#127908; Use input</div>
+      </div>
+      <div id="listenStatus" class="listenStat"></div>
+      <div class="qhint">Visualise sound playing elsewhere (a Discord bot DJing). <b>Screen audio</b> = share the whole screen + &ldquo;system audio&rdquo;. <b>Use input</b> = pick a loopback like <b>Stereo Mix</b>/<b>VB-CABLE</b> (most reliable for the desktop Discord app).</div>
+        </div>
+      </div>
+      <div class="cat folded" data-cat="discorddj">
+        <div class="cathead"><span class="ctitle">Discord DJ <span class="badge" id="djCatCount">0</span></span><span class="caret">&#9654;</span></div>
+        <div class="catbody">
+      <div id="djBox">
+        <div class="djHead">
+          <span class="djTitle">Discord DJ <span class="badge" id="djCount">0</span></span>
+          <div class="btn ghost djtog" id="djToggle" title="Fair round-robin queue from a watched window">DJ mode</div>
+        </div>
+        <div class="djHint">Everyone who drops Suno links gets a fair turn &mdash; play order interleaves <b>ABC&middot;AC&middot;A</b> so no one hogs the floor.</div>
+        <div class="btns">
+          <div class="btn ghost" id="djCapture" title="Pick a Discord window to read links from (read-only)">Share a Discord window</div>
+        </div>
+        <textarea id="djPaste" placeholder="Or paste chat lines:&#10;Alice: https://suno.com/song/&hellip;&#10;Bob https://suno.com/s/&hellip;"></textarea>
+        <div class="btns">
+          <div class="btn" id="djPasteBtn">Add pasted links</div>
+          <div class="btn ghost" id="djClear">Clear DJs</div>
+        </div>
+        <div class="djMem">
+          <span id="djMemCount" class="djMemCount">No-repeat list is empty.</span>
+          <div class="btn ghost" id="djMemReset" title="Wipe the session no-repeat list and rewind the feed so popular songs can come back around">Reset no-repeat memory</div>
+        </div>
+        <div id="djBoard"></div>
+      </div>
+        </div>
+      </div>
+      <div class="hint">&#9733; pulls Suno&rsquo;s newest songs &middot; Radio keeps the queue topped up &middot; tap &#9829; on any song to save it &middot; drop audio/image/video &middot; double-click a row to rename.</div>
+    </div>
+    <input type="file" id="fileInput" accept="audio/*,image/*,video/*" multiple>
+    <input type="file" id="centerImgInput" accept="image/*">
+    <input type="file" id="importInput" accept="application/json,.json">
+  </div>
+
+  <div id="panel" class="collapsed">
+    <div id="togglePanel">&#9881;</div>
+    <div class="cat" data-cat="presets">
+      <div class="cathead"><span class="ctitle">Presets</span><span class="caret">&#9654;</span></div>
+      <div class="catbody">
+    <div class="grp"><h3>Party Mode</h3><div class="pills" id="modePills"></div></div>
+    <div class="grp"><h3>Vibe presets &mdash; one-tap looks</h3><div class="pills" id="vibePills"></div></div>
+    <div class="grp"><h3>Surprise me &mdash; random look every track</h3>
+      <div class="btns"><div class="btn ghost" id="surpriseBtn" title="When on, every new track re-rolls a brand-new random loadout: shape, corner accent, face frame, backdrop, visualizers, and all colours.">&#127922; Surprise me (re-rolls each track)</div></div>
+      <div class="qhint">Leave it on and let it run &mdash; a fresh shape / corners / frame / backdrop / visualizers / colours combo on every song.</div></div>
+      </div>
+    </div>
+    <div class="cat" data-cat="centerpiece">
+      <div class="cathead"><span class="ctitle">Centerpiece</span><span class="caret">&#9654;</span></div>
+      <div class="catbody">
+    <div class="grp"><h3>Centerpiece</h3><div class="pills" id="shapePills"></div></div>
+    <div class="grp"><h3>Centre image &mdash; put your own picture on the object</h3>
+      <div class="btns">
+        <div class="btn ghost" id="centerImgBtn">&#128444; Set image</div>
+        <div class="btn ghost" id="centerImgClear">Clear</div>
+      </div>
+      <input type="text" id="centerImgUrl" class="vsearch" style="margin-top:8px" placeholder="&hellip;or paste an image URL + Enter">
+      <div class="cust"><div class="custHead"><span>3D depth <span class="qhint" style="opacity:.6">(Relief shape only)</span></span><span class="custVal" id="reliefDepthVal">60%</span></div>
+        <input type="range" id="reliefDepth" min="0" max="1.5" step="0.02" value="0.6"></div>
+      <div class="btns"><div class="btn ghost" id="reliefSolid" title="Trace the image outline into a REAL solid 3D object (front + back + side walls), clean at any angle. Heavier than the fast relief.">&#9632; Solid extrude</div></div>
+      <div class="wheels" style="margin-top:8px">
+        <label class="cw"><input type="color" id="centerColor" value="#ffffff"><span>Centre colour</span></label>
+      </div>
+      <div class="qhint">Replaces the album art (frames + glass still apply). Pick the <b>Relief</b> shape + a white-background logo &rarr; it drops the white and <b>extrudes the dark shape into 3D</b> (use 3D depth). A pasted http(s) URL persists; a local file lasts the session.</div></div>
+    <div class="grp"><h3>Spin</h3><div class="pills" id="spinPills"></div></div>
+    <div class="grp"><h3>Material &mdash; make any shape glassy like the diamond</h3>
+      <div class="cust"><div class="custHead"><span>Reflectiveness</span><span class="custVal" id="matReflectVal">100%</span></div>
+        <input type="range" id="matReflect" min="0" max="2" step="0.05" value="1"></div>
+      <div class="cust"><div class="custHead"><span>Glass <span class="qhint" style="opacity:.6">(see-through)</span></span><span class="custVal" id="matTransparencyVal">0%</span></div>
+        <input type="range" id="matTransparency" min="0" max="1" step="0.02" value="0"></div>
+      <div class="cust"><div class="custHead"><span>Album-art bump</span><span class="custVal" id="matBumpVal">0%</span></div>
+        <input type="range" id="matBump" min="0" max="1" step="0.02" value="0"></div>
+      <div class="qhint">Reflectiveness mirrors the backdrop, transparency makes it see-through glass, bump fakes raised relief from the cover art.</div></div>
+    <div class="grp"><h3>Border &mdash; corner accents</h3>
+      <div class="pills scrollbox" id="borderPills" style="max-height:150px"></div>
+      <div class="wheels" style="margin-top:8px">
+        <label class="cw"><input type="color" id="borderColor" value="#ffcf6b"><span>Border colour</span></label>
+      </div></div>
+    <div class="grp"><h3>Face frames &mdash; album-art frame on each face</h3>
+      <input type="text" id="frameSearch" class="vsearch" placeholder="Search frames&hellip;">
+      <div class="pills scrollbox" id="framePills" style="max-height:150px"></div>
+      <div class="wheels" style="margin-top:8px">
+        <label class="cw"><input type="color" id="frameColor" value="#ffcf6b"><span>Frame colour</span></label>
+      </div>
+      <div class="cust"><div class="custHead"><span>Frame opacity <span class="qhint" style="opacity:.6">(keep solid over glass)</span></span><span class="custVal" id="frameOpacityVal">100%</span></div>
+        <input type="range" id="frameOpacity" min="0" max="1" step="0.02" value="1"></div>
+      <div class="qhint">Frames the album art on every flat face. Turn up <b>Glass</b> (Centerpiece &rarr; Material) and keep <b>Frame opacity</b> high &rarr; a glass box with a solid structural frame.</div></div>
+      </div>
+    </div>
+    <div class="cat" data-cat="backdrop">
+      <div class="cathead"><span class="ctitle">Backdrop &amp; Colour</span><span class="caret">&#9654;</span></div>
+      <div class="catbody">
+    <div class="grp"><h3>Backdrop &mdash; <span id="bgCount">50</span></h3>
+      <input type="text" id="bgSearch" class="vsearch" placeholder="Search backdrops&hellip;">
+      <div class="pills scrollbox" id="bgPresetPills"></div>
+      <div class="pills" style="margin-top:8px"><div class="pill" id="setBgBtn">Set image/video&hellip;</div><div class="pill" id="clearBgBtn">Clear</div></div>
+      <div class="pipein"><input type="text" id="bgPipeUrl" class="vsearch" placeholder="Pipe in image/video URL&hellip;"><div class="pill" id="bgPipeBtn">Pipe</div></div>
+      <div class="qhint">Piped-in media plays as the backdrop with live hue-shift + audio flare.</div>
+      <input type="file" id="bgFileInput" accept="image/*,video/*" style="display:none"></div>
+    <div class="grp"><h3>Trippy FX &mdash; audio-warped backdrop</h3>
+      <div class="pills" id="fxPills">
+        <div class="pill" id="fxKaleido" title="Mirror-fold the backdrop">Kaleidoscope: Off</div>
+        <div class="pill" id="fxWarp" title="Liquid domain-warp that swells with bass">Bass warp</div>
+        <div class="pill" id="fxZoom" title="Radial zoom-pulse on every kick">Beat zoom</div>
+      </div>
+      <div class="qhint">Warps the shader backdrop only (not piped-in media is still affected). Stack them for full trip.</div></div>
+    <div class="grp"><h3>Colour</h3>
+      <div class="wheels">
+        <label class="cw"><input type="color" id="colA" value="#20104a"><span>Mid</span></label>
+        <label class="cw"><input type="color" id="colB" value="#04060f"><span>Deep</span></label>
+        <label class="cw"><input type="color" id="colC" value="#b060ff"><span>Accent</span></label>
+      </div>
+      <div class="cust"><div class="custHead"><span>Backdrop glow</span><span class="custVal" id="bgIntVal">100%</span></div>
+        <input type="range" id="bgInt" min="0" max="2" step="0.02" value="1"></div>
+      <div class="cust"><div class="custHead"><span>Backdrop pulse <span class="qhint" style="opacity:.6">(react to music)</span></span><span class="custVal" id="bgReactVal">60%</span></div>
+        <input type="range" id="bgReact" min="0" max="1" step="0.02" value="0.6"></div>
+      <div class="cust"><div class="custHead"><span>Hue cycle <span class="qhint" style="opacity:.6">(slow colour loop)</span></span><span class="custVal" id="bgHueSpeedVal">off</span></div>
+        <input type="range" id="bgHueSpeed" min="0" max="1" step="0.01" value="0"></div>
+      <div class="cust"><div class="custHead"><span>Accent boost</span><span class="custVal" id="accentVal">100%</span></div>
+        <input type="range" id="accentB" min="0" max="3" step="0.02" value="1"></div>
+      <div class="cust"><div class="custHead"><span>Hue shift <span class="qhint" style="opacity:.6">(piped media)</span></span><span class="custVal" id="bgHueVal">0&deg;</span></div>
+        <input type="range" id="bgHue" min="0" max="360" step="1" value="0"></div>
+      <div class="pills scrollbox" id="palettePills" style="max-height:104px"></div>
+    </div>
+      </div>
+    </div>
+    <div class="cat" data-cat="visualizers">
+      <div class="cathead"><span class="ctitle">Visualizers</span><span class="caret">&#9654;</span></div>
+      <div class="catbody">
+    <div class="grp"><h3>Visualizers &mdash; <span id="vizCount">0</span>/3</h3>
+      <input type="text" id="vizSearch" class="vsearch" placeholder="Search visualizers&hellip;">
+      <div class="pills scrollbox" id="vizPills"></div>
+      <div class="wheels" style="margin-top:8px">
+        <label class="cw"><input type="color" id="vizColor" value="#ffcf6b"><span>Viz colour</span></label>
+        <div class="pill" id="vizBassHue" title="Rotate the visualizer colour, driven by bass" style="flex:1;align-self:stretch;display:flex;align-items:center;justify-content:center;text-align:center">Bass hue&#8202;&#8635;</div>
+      </div>
+      <div class="pills scrollbox" id="vizHuePills" style="max-height:104px"></div>
+      <div class="cust" style="margin-top:10px"><div class="custHead"><span>Viz height</span><span class="custVal" id="vizHeightVal">100%</span></div>
+        <input type="range" id="vizHeight" min="0.3" max="2.5" step="0.05" value="1"></div>
+      <div class="cust"><div class="custHead"><span>Viz width</span><span class="custVal" id="vizWidthVal">100%</span></div>
+        <input type="range" id="vizWidth" min="0.3" max="2.5" step="0.05" value="1"></div>
+      <div class="qhint">Height = how tall/far the bars &amp; rings reach · Width = how wide they spread.</div>
+    </div>
+      </div>
+    </div>
+    <div class="cat folded" data-cat="tuning">
+      <div class="cathead"><span class="ctitle">Tuning</span><span class="caret">&#9654;</span></div>
+      <div class="catbody">
+    <div class="grp"><h3>Quality</h3><div class="pills" id="qualityPills"></div>
+      <div class="qhint">High = crisp + heavy bloom. Drop to Balanced/Performance if it ever stutters.</div></div>
+    <div class="grp"><h3>Customize</h3>
+      <div id="customSliders"></div>
+      <div class="pills"><div class="pill" id="resetCustom">Reset all</div></div>
+    </div>
+    <div class="grp"><h3>Reactivity</h3>
+      <div class="pills" id="agcPills"></div>
+      <input type="range" id="sens" min="0.3" max="3" step="0.05" value="1">
+      <div class="sensval" id="sensVal">1.00&times;</div>
+      <div id="meter"><div class="lvl" id="meterLvl"></div></div>
+    </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="nowp"><div class="t" id="npTitle"></div><div class="a" id="npArtist"></div><div class="m" id="npMood"></div></div>
+
+  <canvas id="ribbon" title="Live spectrum"></canvas>
+
+  <div id="transport">
+    <div class="ic" id="prev" title="Previous">&#9198;</div>
+    <div class="ic big" id="play" title="Play / Pause">&#9658;</div>
+    <div class="ic" id="next" title="Next">&#9199;</div>
+    <div id="scrubWrap"><span id="time">0:00</span><div class="bar" id="seek"><div class="fill" id="seekFill"></div><div class="knob" id="seekKnob"></div></div><span id="dur">0:00</span></div>
+    <div class="ic" id="favBtn" title="Save to favourites">&#9829;</div>
+    <div class="ic" id="shuffle" title="Shuffle">&#10561;</div>
+    <div class="ic" id="loop" title="Loop set">&#8635;</div>
+    <div class="bar" id="vol"><div class="fill" id="volFill"></div><div class="knob" id="volKnob"></div></div>
+  </div>
+
+  <div id="gate"><div class="ring">Tap for sound</div><div class="sub">the set is already playing</div></div>
+  <div id="drop">Release to add</div>
+  <div id="cheat"><div class="cheatCard">
+    <h2>Keyboard shortcuts</h2>
+    <div class="krow"><kbd>Space</kbd><span>Play / pause</span></div>
+    <div class="krow"><kbd>&larr;</kbd><kbd>&rarr;</kbd><span>Previous / next track</span></div>
+    <div class="krow"><kbd>&uarr;</kbd><kbd>&darr;</kbd><span>Volume</span></div>
+    <div class="krow"><kbd>[</kbd><kbd>]</kbd><span>Sensitivity</span></div>
+    <div class="krow"><kbd>1</kbd>&hellip;<kbd>0</kbd><span>Party mode</span></div>
+    <div class="krow"><kbd>H</kbd><span>Hide / show UI</span></div>
+    <div class="krow"><kbd>F</kbd><span>Fullscreen (keeps screen awake)</span></div>
+    <div class="krow"><kbd>T</kbd><span>Sleep timer (off / 15 / 30 / 60 min)</span></div>
+    <div class="krow"><kbd>?</kbd><span>This help &middot; <kbd>Esc</kbd> closes</span></div>
+    <div class="cheatFoot">Press <kbd>?</kbd> or <kbd>Esc</kbd> to close</div>
+  </div></div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three.module.js",
+  "three/addons/": "./vendor/jsm/"
+}}
+</script>
+<!-- Inline (non-module) error surface: runs before the deferred module, so it
+     catches a blocked import, a WebGL/renderer throw, or any top-level error
+     and prints it ON SCREEN instead of leaving a silent dead gate. -->
+<script>
+(function(){
+  function showErr(title, detail){
+    var o=document.getElementById('bootErr');
+    if(!o){
+      o=document.createElement('div');o.id='bootErr';
+      o.style.cssText='position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;'
+        +'align-items:center;justify-content:center;gap:14px;padding:28px;'
+        +'background:rgba(8,7,12,.94);color:#f4e9c9;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;'
+        +'text-align:center;-webkit-user-select:text;user-select:text';
+      document.body.appendChild(o);
+    }
+    o.innerHTML='<div style="font:600 18px/1.3 system-ui,sans-serif;color:#e8c873">Jukebox couldn’t start</div>'
+      +'<div style="max-width:680px;color:#bdb4a0">'+title+'</div>'
+      +'<pre style="max-width:680px;max-height:40vh;overflow:auto;margin:0;padding:12px 14px;'
+      +'background:#000;border:1px solid #3a3326;border-radius:8px;color:#ffb4a0;'
+      +'white-space:pre-wrap;text-align:left">'+detail+'</pre>'
+      +'<div style="font-size:12px;color:#8a826f">Screenshot this and send it over — it names the exact fix.</div>';
+  }
+  function esc(s){return String(s==null?'':s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c];});}
+  window.addEventListener('error', function(e){
+    // Resource (script/img) load failures put the failing element on e.target.
+    if(e.target && e.target!==window && (e.target.src||e.target.href)){
+      showErr('A file failed to load (most often a blocked or missing import):',
+        esc(e.target.src||e.target.href));
+      return;
+    }
+    var d=esc(e.message)+(e.filename?('\n  at '+esc(e.filename)+':'+e.lineno+':'+e.colno):'');
+    if(e.error&&e.error.stack)d+='\n\n'+esc(e.error.stack);
+    showErr('A script error stopped the engine:', d);
+  }, true);
+  window.addEventListener('unhandledrejection', function(e){
+    var r=e.reason;
+    // Benign media races: switching tracks (e.g. a DJ request popping in) aborts the previous
+    // <audio>.play() promise. That's expected and harmless — don't tear down the whole engine.
+    var name=r&&r.name||'', msg=(r&&r.message||String(r==null?'':r));
+    if(name==='AbortError'||/play\(\)\s*request|interrupted by|media was removed|load request/i.test(msg)){
+      e.preventDefault(); if(window.console)console.warn('ignored benign media race:',msg); return;
+    }
+    showErr('An async error stopped the engine:',
+      esc(r&&r.stack?r.stack:(r&&r.message?r.message:r)));
+  });
+  // Safety net: if 8s pass and the engine never marked itself ready, say so.
+  window.__jukeboxBooted=false;
+  setTimeout(function(){
+    if(!window.__jukeboxBooted && !document.getElementById('bootErr')){
+      showErr('The engine script never finished loading within 8 seconds.',
+        'No error was thrown — this usually means the module import is hanging '
+        +'(check that vendor/three.module.js is being served) or WebGL is unavailable.');
+    }
+  }, 8000);
+})();
+</script>
+<script type="module" src="jukebox4.js"></script>
+</body>
+</html>
